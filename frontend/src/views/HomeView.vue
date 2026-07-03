@@ -27,9 +27,22 @@ interface ChatMessage {
 }
 
 interface ChatResponse {
+  workflowId?: number
+  status?: string
   answer?: string
   error?: string
   detail?: string
+}
+
+interface WorkflowStepResponse {
+  output?: string
+  errorMessage?: string
+}
+
+interface WorkflowResponse {
+  status: 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'FAILED'
+  errorMessage?: string
+  steps: WorkflowStepResponse[]
 }
 
 const modelOptions = [
@@ -64,21 +77,73 @@ const accountDetail = computed(() => {
     return 'Guest session'
   }
 
-  if (props.token.length <= 12) {
-    return `Token ${props.token}`
-  }
-
-  return `Token ${props.token.slice(0, 8)}...${props.token.slice(-4)}`
+  return 'Authenticated session'
 })
 
 function selectConversation(id: number) {
   activeConversationId.value = id
 }
 
+function sleep(ms: number) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms))
+}
+
+function extractAnswer(output: string) {
+  try {
+    const data = JSON.parse(output) as { answer?: string; reply?: string }
+    return data.answer || data.reply || output
+  } catch {
+    return output
+  }
+}
+
+async function pollWorkflow(workflowId: number, messageId: number) {
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    const response = await fetch(`/workflows/${workflowId}`, {
+      headers: {
+        Authorization: `Bearer ${props.token}`,
+      },
+    })
+    const data = (await response.json()) as WorkflowResponse & ChatResponse
+
+    if (!response.ok) {
+      throw new Error(data.error || data.detail || 'Workflow request failed')
+    }
+
+    const assistantMessage = messages.value.find((message) => message.id === messageId)
+
+    if (data.status === 'SUCCEEDED') {
+      const output = data.steps.find((step) => step.output)?.output
+      if (assistantMessage) {
+        assistantMessage.content = output ? extractAnswer(output) : 'Workflow completed.'
+      }
+      return
+    }
+
+    if (data.status === 'FAILED') {
+      const stepError = data.steps.find((step) => step.errorMessage)?.errorMessage
+      throw new Error(data.errorMessage || stepError || 'Workflow failed')
+    }
+
+    if (assistantMessage) {
+      assistantMessage.content = `Workflow ${workflowId} is ${data.status.toLowerCase()}...`
+    }
+
+    await sleep(1000)
+  }
+
+  throw new Error('Workflow timed out')
+}
+
 async function sendMessage() {
   const content = draft.value.trim()
 
   if (!content || isSending.value) {
+    return
+  }
+
+  if (!props.isAuthenticated || !props.token) {
+    emit('loginRequested')
     return
   }
 
@@ -102,6 +167,7 @@ async function sendMessage() {
     const response = await fetch('/chat', {
       method: 'POST',
       headers: {
+        Authorization: `Bearer ${props.token}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -116,12 +182,19 @@ async function sendMessage() {
       throw new Error(data.error || data.detail || 'Chat request failed')
     }
 
+    const assistantMessageId = Date.now() + 1
     messages.value.push({
-      id: Date.now() + 1,
+      id: assistantMessageId,
       role: 'assistant',
-      content: data.answer || 'No response content.',
+      content: data.workflowId ? `Workflow ${data.workflowId} is pending...` : 'Workflow submitted.',
       time,
     })
+
+    if (!data.workflowId) {
+      throw new Error('Workflow id missing')
+    }
+
+    await pollWorkflow(data.workflowId, assistantMessageId)
   } catch (error) {
     messages.value.push({
       id: Date.now() + 1,

@@ -1,6 +1,6 @@
 package com.example.auth;
 
-import java.util.UUID;
+import java.util.Optional;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,24 +14,23 @@ import org.springframework.web.bind.annotation.RestController;
 import com.example.user.User;
 import com.example.user.UserRepository;
 
+import jakarta.validation.Valid;
+
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
     private final UserRepository userRepository;
+    private final JwtService jwtService;
 
-    public AuthController(UserRepository userRepository) {
+    public AuthController(UserRepository userRepository, JwtService jwtService) {
         this.userRepository = userRepository;
+        this.jwtService = jwtService;
     }
 
     @Transactional
     @PostMapping("/register")
-    public ResponseEntity<LoginResponse> register(@RequestBody RegisterRequest request) {
-        if (!isValidRegisterRequest(request)) {
-            return ResponseEntity.badRequest()
-                    .body(new LoginResponse(false, "Username is required and password must be at least 6 characters", null));
-        }
-
+    public ResponseEntity<LoginResponse> register(@Valid @RequestBody RegisterRequest request) {
         String username = request.getUsername().trim();
         if (userRepository.existsByUsername(username)) {
             return ResponseEntity.status(HttpStatus.CONFLICT)
@@ -39,17 +38,18 @@ public class AuthController {
         }
 
         String passwordHash = passwordEncoder.encode(request.getPassword());
-        userRepository.save(new User(username, passwordHash, "USER"));
+        User user = userRepository.save(new User(username, passwordHash, "USER"));
 
-        String token = UUID.randomUUID().toString();
+        String token = jwtService.generateToken(user);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new LoginResponse(true, "Registration successful", token));
     }
 
     @PostMapping("/login")
-    public ResponseEntity<LoginResponse> login(@RequestBody LoginRequest request) {
-        if (isValidUser(request)) {
-            String token = UUID.randomUUID().toString();
+    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
+        Optional<User> user = authenticate(request);
+        if (user.isPresent()) {
+            String token = jwtService.generateToken(user.get());
             return ResponseEntity.ok(new LoginResponse(true, "Login successful", token));
         }
 
@@ -57,22 +57,8 @@ public class AuthController {
                 .body(new LoginResponse(false, "Invalid username or password", null));
     }
 
-    private boolean isValidRegisterRequest(RegisterRequest request) {
-        return request != null
-                && request.getUsername() != null
-                && !request.getUsername().trim().isEmpty()
-                && request.getUsername().trim().length() <= 64
-                && request.getPassword() != null
-                && request.getPassword().length() >= 6;
-    }
-
-    private boolean isValidUser(LoginRequest request) {
-        if (request == null || request.getUsername() == null || request.getPassword() == null) {
-            return false;
-        }
-
+    private Optional<User> authenticate(LoginRequest request) {
         return userRepository.findByUsername(request.getUsername().trim())
-                .map(user -> passwordEncoder.matches(request.getPassword(), user.getPasswordHash()))
-                .orElse(false);
+                .filter(user -> passwordEncoder.matches(request.getPassword(), user.getPasswordHash()));
     }
 }

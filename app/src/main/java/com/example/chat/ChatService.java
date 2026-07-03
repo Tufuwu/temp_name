@@ -5,15 +5,18 @@ import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
+import org.springframework.web.reactive.function.client.WebClient;
 
 @Service
 public class ChatService {
-    private final RestTemplate restTemplate = new RestTemplate();
-    private final String chatUrl;
+    private final WebClient webClient;
 
-    public ChatService(@Value("${ai.service.chat-url:http://localhost:8000/chat}") String chatUrl) {
-        this.chatUrl = chatUrl;
+    public ChatService(
+            WebClient.Builder webClientBuilder,
+            @Value("${ai.service.chat-url:http://localhost:8000/chat}") String chatUrl) {
+        this.webClient = webClientBuilder
+                .baseUrl(chatUrl)
+                .build();
     }
 
     public String chat(ChatRequest request) {
@@ -22,10 +25,12 @@ public class ChatService {
 
         putIfPresent(aiRequest, "model", request.getModel());
 
-        String result = restTemplate.postForObject(
-                chatUrl,
-                aiRequest,
-                String.class);
+        String result = webClient.post()
+                .bodyValue(aiRequest)
+                .retrieve()
+                .bodyToMono(String.class)
+                .block();
+
 
         return result;
     }

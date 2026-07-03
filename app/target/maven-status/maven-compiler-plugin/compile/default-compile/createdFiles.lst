@@ -1,6 +1,11 @@
+com\example\auth\LoginRequest.class
+com\example\auth\LoginResponse.class
+com\example\App.class
+com\example\auth\JwtService.class
+com\example\auth\AuthController.class
+com\example\auth\JwtAuthInterceptor.class
 com\example\auth\RegisterRequest.class
-com\example\chat\ChatRequest.class
+com\example\auth\AuthWebConfig.class
 com\example\user\UserRepository.class
-com\example\chat\ChatService.class
 com\example\user\User.class
 com\example\chat\ChatController.class

@@ -126,7 +126,7 @@ async function submitAuth() {
         </button>
 
         <p v-if="errorMessage" class="message error">{{ errorMessage }}</p>
-        <p v-if="isLoggedIn" class="message success">{{ successMessage }}. Token: {{ token }}</p>
+        <p v-if="isLoggedIn" class="message success">{{ successMessage }}</p>
 
         <div class="mode-switch">
           <span>{{ isRegisterMode ? 'Already have an account?' : 'Need an account?' }}</span>
